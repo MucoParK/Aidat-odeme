@@ -24,12 +24,23 @@ Ana ekranda "Aidat" simgesi belirir.
 
 ## Veriler nerede durur?
 
-Bilgiler yalnızca kullanılan cihazda, o tarayıcıda saklanır. Hiçbir sunucuya gönderilmez ve başka cihazlarla eşitlenmez.
+**Varsayılan:** Bilgiler yalnızca kullanılan cihazda, o tarayıcıda saklanır. Ayda bir **Ayarlar → Yedeği indir** ile yedek alın; yeni telefona geçince **Ayarlar → Yedek dosyası yükle** ile geri yükleyin.
 
-- Ayda bir **Ayarlar → Yedeği indir** ile yedek alın. Dosyayı WhatsApp'ta kendinize gönderin ya da Google Drive'a koyun.
-- Yeni telefona geçince **Ayarlar → Yedek dosyası yükle** ile geri yükleyin.
-- Tarayıcının site verilerini silerseniz kayıtlar da silinir.
-- iPhone'da uygulamayı mutlaka ana ekrana ekleyerek kullanın. Safari, ana ekranda olmayan ve uzun süre açılmayan sitelerin verilerini silebilir.
+**Önerilen: Google E-Tablolar ile saklama (ücretsiz).** Veriler sizin Google hesabınızdaki bir tabloda durur. Telefon değişse de kaybolmaz, birden fazla telefondan aynı verilerle kullanılabilir. Tabloda okunaklı bir "Aidat Tablosu" sayfası da oluşur. Kurulum bir kez yapılır, yaklaşık 5 dakika sürer ve bilgisayarda yapmak daha kolaydır:
+
+1. Uygulamada **Ayarlar → Verileri Google E-Tablolar'da saklayın** bölümüne gidin. En az 6 haneli bir PIN yazıp **Kodu kopyala**'ya basın.
+2. [sheets.new](https://sheets.new) adresinden boş bir e-tablo açın.
+3. **Uzantılar → Apps Komut Dosyası**'nı açın. Oradaki yazıyı silip kodu yapıştırın ve **Kaydet**'e basın.
+4. **Dağıt → Yeni dağıtım** → tür: **Web uygulaması** → "Erişimi olanlar": **Herkes** → **Dağıt**.
+5. Google izin ister. "Google bu uygulamayı doğrulamadı" uyarısında **Gelişmiş → … sayfasına git** deyip izin verin. Kodu siz eklediğiniz için bu uyarı normaldir.
+6. Çıkan **Web uygulaması URL'sini** uygulamaya yapıştırıp **Bağlan**'a basın.
+
+Başka bir telefonu bağlamak için kodu yeniden kurmayın: aynı adresi ve aynı PIN'i girip **Bağlan**'a basın.
+
+Notlar:
+- Adres ve PIN'i bilen herkes verileri görebilir ve değiştirebilir. Onları yalnızca güvendiğiniz kişilerle paylaşın.
+- İnternet yokken yapılan değişiklikler cihazda tutulur, bağlantı gelince tabloya gönderilir.
+- Aynı anda iki telefondan değişiklik yapılırsa tablodaki son hal geçerli olur. Uygulama bunu bildirir; son işleminizi kontrol edin.
 
 ## Dosyalar
 
@@ -38,3 +49,4 @@ Bilgiler yalnızca kullanılan cihazda, o tarayıcıda saklanır. Hiçbir sunucu
 | `index.html` | Uygulamanın tamamı |
 | `manifest.webmanifest`, `icon-*.png` | Ana ekrana eklenince görünen ad ve simge |
 | `sw.js` | İnternetsiz açılabilmesi için önbellek |
+| `Code.gs` | Google E-Tablolar'a yapıştırılan kod (uygulamadaki "Kodu kopyala" bunu PIN'inizle birlikte verir) |

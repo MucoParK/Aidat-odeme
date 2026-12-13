@@ -103,6 +103,7 @@ details.card>summary::-webkit-details-marker{display:none}details[open]>summary{
 .flat:first-child{border-top:0;padding-top:0}
 .flat .ck{display:flex;align-items:center;gap:8px;min-height:44px;color:var(--ink)}.flat .ck input{width:22px;min-height:22px;height:22px;accent-color:var(--blue)}
 @media(max-width:640px){.flat{grid-template-columns:5.5em minmax(0,1fr)}.flat label:nth-child(3){grid-column:1/-1}}
+.steps{margin:0 0 18px;padding-left:22px;display:grid;gap:12px}.steps li{padding-left:4px}.steps input{display:inline-block;width:9em;margin:4px 6px 4px 0}
 .empty{padding:28px;border-radius:20px;background:var(--soft);color:var(--mute);text-align:center}
 .figs{display:flex;flex-wrap:wrap;gap:10px 28px;margin:6px 0 0}.figs b{font-size:28px;font-weight:800;display:block;line-height:1.1}.figs span{font-size:13px;color:var(--mute)}.figs .w b{color:var(--coral)}
 #toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,10px);background:var(--ink);color:var(--bg);padding:12px 20px;border-radius:99px;font-weight:700;opacity:0;pointer-events:none;transition:.2s;z-index:9;max-width:calc(100% - 32px)}
@@ -118,11 +119,168 @@ body{background:#fff}@page{margin:14mm}}
 <body><div id="app"><header class="hero" id="hero"><div class="wrap"><h1>Apartman aidat takibi</h1><p>Yükleniyor…</p></div></header>
 <nav aria-label="Bölümler"><div class="wrap scroll"><a href="#ozet">Özet</a><a href="#aidat">Aidat</a><a href="#ekstra">Ekstra ödemeler</a><a href="#daireler">Daireler</a><a href="#ayarlar">Ayarlar</a></div></nav>
 <main class="wrap" id="main"></main><div id="toast" role="status"></div></div><div id="print"></div>
+<script type="text/plain" id="gas">// Aidat Takibi – Google E-Tablolar bağlantısı
+// Bu kod, uygulamanın verilerini bu e-tabloda saklar.
+// PIN: uygulamada "Bağlan" derken aynı PIN'i girmelisiniz.
+var PIN = '__PIN__';
+
+var VERI = 'Veri', TABLO = 'Aidat Tablosu', PARCA = 40000;
+
+function doGet() {
+  return out({ ok: true, mesaj: 'Aidat Takibi bağlantısı çalışıyor. Bu adresi uygulamaya yapıştırın.' });
+}
+
+function doPost(e) {
+  var body;
+  try { body = JSON.parse(e.postData.contents); } catch (err) { return out({ ok: false, error: 'bad_request' }); }
+  if (String(body.pin) !== String(PIN)) return out({ ok: false, error: 'pin' });
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var cur = oku();
+    if (body.action === 'get') return out({ ok: true, rev: cur.rev, data: cur.data, updated: cur.updated });
+    if (body.action === 'put') {
+      if (body.force !== true && Number(body.rev) !== cur.rev) {
+        return out({ ok: false, error: 'conflict', rev: cur.rev, data: cur.data, updated: cur.updated });
+      }
+      var rev = cur.rev + 1, updated = new Date().toISOString();
+      yaz(body.data, rev, updated);
+      try { tablo(body.data); } catch (err) {}
+      return out({ ok: true, rev: rev, updated: updated });
+    }
+    return out({ ok: false, error: 'bad_request' });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function out(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function sayfa(ad) {
+  var ss = SpreadsheetApp.getActive();
+  return ss.getSheetByName(ad) || ss.insertSheet(ad);
+}
+
+function oku() {
+  var sh = sayfa(VERI), n = sh.getLastRow();
+  if (n < 1) return { rev: 0, data: null, updated: null };
+  var v = sh.getRange(1, 1, n, 2).getValues();
+  var rev = Number(v[0][0]) || 0, updated = v[0][1] || null, txt = '';
+  for (var i = 1; i < v.length; i++) txt += String(v[i][0]);
+  return { rev: rev, updated: updated, data: txt ? JSON.parse(txt) : null };
+}
+
+function yaz(data, rev, updated) {
+  var sh = sayfa(VERI), txt = JSON.stringify(data), rows = [[rev, updated]];
+  for (var i = 0; i < txt.length; i += PARCA) rows.push([txt.slice(i, i + PARCA), '']);
+  sh.clear();
+  sh.getRange(1, 1, rows.length, 2).setNumberFormat('@').setValues(rows);
+}
+
+function sonraki(m) {
+  var y = Number(m.slice(0, 4)), a = Number(m.slice(5)) + 1;
+  if (a > 12) { a = 1; y++; }
+  return y + '-' + (a < 10 ? '0' : '') + a;
+}
+
+// Okunaklı özet sayfası: daireler × aylar ve ekstra ödemeler
+function tablo(d) {
+  var tz = Session.getScriptTimeZone(), s = d.settings || {}, dues = d.dues || {}, ex = d.extras || [];
+  var flats = (d.flats || []).filter(function (f) { return !f.muaf; });
+  var simdi = Utilities.formatDate(new Date(), tz, 'yyyy-MM'), aylar = [], m = s.start || simdi;
+  while (m <= simdi && aylar.length < 240) { aylar.push(m); m = sonraki(m); }
+  var AY = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
+  var bas = ['Daire', 'Ad Soyad']
+    .concat(aylar.map(function (x) { return AY[Number(x.slice(5)) - 1] + ' ' + x.slice(0, 4); }))
+    .concat(ex.map(function (e) { return e.title; }))
+    .concat(['Borç']);
+  var satirlar = flats.map(function (f) {
+    var borc = 0, r = [f.no, f.name || ''];
+    aylar.forEach(function (x) {
+      var p = dues[x] && dues[x].paid && dues[x].paid[f.id];
+      if (!p) borc += (dues[x] && dues[x].amt != null ? dues[x].amt : s.aidat) || 0;
+      r.push(p ? '✓' : '✗');
+    });
+    ex.forEach(function (e) {
+      var p = e.paid && e.paid[f.id];
+      if (!p) borc += e.amt || 0;
+      r.push(p ? '✓' : '✗');
+    });
+    r.push(borc);
+    return r;
+  });
+  var sh = sayfa(TABLO);
+  sh.clear();
+  sh.clearConditionalFormatRules();
+  sh.getRange(1, 1).setValue((s.name || 'Apartman') + ' – son güncelleme ' + Utilities.formatDate(new Date(), tz, 'dd.MM.yyyy HH:mm')).setFontWeight('bold').setFontSize(13);
+  sh.getRange(3, 1, 1, bas.length).setValues([bas]).setFontWeight('bold').setBackground('#e8edff');
+  if (satirlar.length) {
+    var g = sh.getRange(4, 1, satirlar.length, bas.length);
+    g.setValues(satirlar).setHorizontalAlignment('center');
+    sh.getRange(4, 2, satirlar.length, 1).setHorizontalAlignment('left');
+    sh.getRange(4, bas.length, satirlar.length, 1).setNumberFormat('#,##0 "' + (s.cur || '₺') + '"').setFontWeight('bold');
+    sh.setConditionalFormatRules([
+      SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo('✗').setFontColor('#d23b1e').setBackground('#fdebe6').setRanges([g]).build(),
+      SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo('✓').setFontColor('#1a37b0').setRanges([g]).build()
+    ]);
+  }
+  sh.setFrozenRows(3);
+  sh.setFrozenColumns(2);
+}
+</script>
 <script id="js">{
 const $=s=>document.querySelector(s);
 const KEY='aidat-takip-v1',DEF={v:1,sample:false,settings:{name:'Apartmanım',aidat:1500,cur:'₺',start:new Date().getFullYear()+'-'+String(new Date().getMonth()+1).padStart(2,'0')},flats:[],dues:{},extras:[]};
 const load=()=>{try{const t=localStorage.getItem(KEY);if(t){const o=JSON.parse(t);if(o&&o.settings&&Array.isArray(o.flats))return o}}catch(e){}return JSON.parse(JSON.stringify(DEF))};
 let S=load();
+const CK='aidat-bulut';
+let CL=(()=>{try{return JSON.parse(localStorage.getItem(CK))||{}}catch(e){return{}}})(),busy=false,pushT,choice=null,draft={pin:'',url:''};
+const saveCL=()=>{try{localStorage.setItem(CK,JSON.stringify(CL))}catch(e){}};
+const cloudOn=()=>!!(CL.url&&CL.pin);
+const keep=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const hm=iso=>{try{return new Date(iso).toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'})}catch(e){return''}};
+function cst(t){stTxt=t;const e=document.getElementById('st');if(e)e.textContent=t}
+async function api(body,url,pin){url=url||CL.url;pin=pin||CL.pin;const r=await fetch(url,{method:'POST',body:JSON.stringify(Object.assign({},body,{pin}))});if(!r.ok)throw new Error('HTTP '+r.status);const t=await r.text();try{return JSON.parse(t)}catch(e){throw new Error('bad')}}
+function cerr(e){const m=e&&e.error==='pin'?'Tablo bağlantısı: PIN yanlış':e&&e.message==='bad'?'Tablo yanıtı okunamadı: dağıtımda erişimi “Herkes” yapın':navigator.onLine===false?'İnternet yok: değişiklikler bağlantı gelince tabloya gönderilecek':'Tabloya ulaşılamadı: adresi ve interneti kontrol edin';cst(m);if(e&&(e.error==='pin'||e.message==='bad'))toast(m)}
+async function push(){if(!cloudOn()||CL.hold||busy)return;busy=true;const seq=CL.seq;cst('Tabloya kaydediliyor…');
+  try{const o=await api({action:'put',rev:CL.rev||0,data:S});
+    if(o.ok){CL.rev=o.rev;CL.last=o.updated;if(CL.seq===seq)CL.dirty=false;saveCL();cst('Tabloya kaydedildi · '+hm(o.updated))}
+    else if(o.error==='conflict'){CL.rev=o.rev;CL.last=o.updated;CL.dirty=false;if(o.data){S=o.data;keep()}saveCL();render();cst('Tabloyla eşit · '+hm(o.updated));toast('Başka bir telefonda değişiklik yapılmış; güncel veriler yüklendi. Son işleminizi kontrol edin.')}
+    else throw o}
+  catch(e){cerr(e)}finally{busy=false;if(CL.dirty&&CL.seq!==seq){clearTimeout(pushT);pushT=setTimeout(push,800)}}}
+async function pull(){if(!cloudOn()||busy)return;if(CL.dirty&&!CL.hold)return push();busy=true;
+  try{const o=await api({action:'get'});if(!o.ok)throw o;
+    if(CL.hold){choice=o;render();cst('Hangi verilerin kullanılacağını seçin');return}
+    if(o.data&&o.rev!==CL.rev){S=o.data;keep();CL.rev=o.rev;CL.last=o.updated;saveCL();render()}
+    CL.rev=o.rev;CL.last=o.updated;saveCL();cst('Tabloyla eşit · '+hm(o.updated||new Date().toISOString()))}
+  catch(e){cerr(e)}finally{busy=false}}
+async function connect(){const url=(document.getElementById('c-url').value||'').trim(),pin=(document.getElementById('c-pin').value||'').trim();
+  if(!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)){toast('Adres https://script.google.com/ ile başlamalı');return}
+  if(pin.length<4){toast('Bağlanmak için PIN’i yazın');return}
+  cst('Tabloya bağlanılıyor…');
+  try{const o=await api({action:'get'},url,pin);if(!o.ok)throw o;
+    CL={url,pin,rev:o.rev,last:o.updated,dirty:false,seq:0};
+    if(o.data&&S.flats.length&&!S.sample&&JSON.stringify(o.data)!==JSON.stringify(S)){choice=o;CL.hold=true}
+    else if(o.data){S=o.data;keep()}
+    else if(S.flats.length)CL.dirty=true;
+    saveCL();render();cst('Google E-Tablolar’a bağlandı');toast('Google E-Tablolar’a bağlandı');if(CL.dirty)push()}
+  catch(e){cerr(e)}}
+function cloudCard(){
+  if(cloudOn())return '<section class="card"><h3>Google E-Tablolar’a bağlı</h3><p class="lead" style="margin:6px 0 14px">Her değişiklik otomatik olarak tablonuza kaydedilir; internet yokken yapılanlar bağlantı gelince gönderilir. Başka bir telefondan bağlanmak için orada aynı adresi ve PIN’i girmeniz yeterli.'+(CL.last?' Son kayıt: '+esc(new Date(CL.last).toLocaleString('tr-TR',{dateStyle:'medium',timeStyle:'short'}))+'.':'')+'</p>'+
+    (choice?'<div class="allok" style="flex-wrap:wrap;margin-bottom:14px"><span>Tabloda kayıtlı veriler var ('+((choice.data&&choice.data.flats||[]).length)+' daire) ve bu cihazda da farklı veriler var ('+S.flats.length+' daire). Hangisi kullanılsın?</span><button class="btn pri" data-act="cremote">Tablodakileri kullan</button><button class="btn" data-act="clocal">Bu cihazdakileri tabloya yaz</button></div>':'')+
+    '<div class="row"><button class="btn pri" data-act="csync">Şimdi eşitle</button><button class="btn del" data-act="cdisc">Bağlantıyı kaldır</button></div></section>';
+  return '<section class="card"><h3>Verileri Google E-Tablolar’da saklayın</h3><p class="lead" style="margin:6px 0 14px">Ücretsizdir. Veriler sizin Google hesabınızdaki bir tabloda durur: telefon değişse de kaybolmaz, birden fazla telefondan kullanılabilir, tabloda okunaklı bir “Aidat Tablosu” sayfası da oluşur. Bir kez yapılacak kurulum (yaklaşık 5 dakika, en kolayı bilgisayarda):</p>'+
+  '<ol class="steps"><li>Bir PIN belirleyin (en az 6 rakam) ve kodu kopyalayın:<br><input id="c-pin" inputmode="numeric" autocomplete="off" placeholder="PIN" value="'+esc(draft.pin)+'"><button class="btn" data-act="ccopy">Kodu kopyala</button></li>'+
+  '<li><a href="https://sheets.new" target="_blank" rel="noopener">sheets.new</a> adresinden boş bir e-tablo açın, adını “Aidat” yapın.</li>'+
+  '<li>Menüden <b>Uzantılar → Apps Komut Dosyası</b>’nı açın. Oradaki yazıyı silip kopyaladığınız kodu yapıştırın ve <b>Kaydet</b>’e basın.</li>'+
+  '<li><b>Dağıt → Yeni dağıtım</b>’a basın. Tür olarak <b>Web uygulaması</b>’nı seçin, “Erişimi olanlar” kısmını <b>Herkes</b> yapın ve <b>Dağıt</b>’a basın.</li>'+
+  '<li>Google izin isteyince hesabınızı seçin. “Google bu uygulamayı doğrulamadı” uyarısı çıkarsa <b>Gelişmiş → … sayfasına git (güvenli değil)</b> deyip izin verin. Kodu siz eklediğiniz için bu uyarı normaldir.</li>'+
+  '<li>Çıkan <b>Web uygulaması URL’sini</b> kopyalayıp aşağıya yapıştırın ve <b>Bağlan</b>’a basın.</li></ol>'+
+  '<div class="form"><label>Web uygulaması adresi<input id="c-url" type="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec" value="'+esc(draft.url)+'"></label><button class="btn pri" data-act="cconn">Bağlan</button></div>'+
+  '<p class="lead" style="margin:12px 0 0;font-size:14px">İkinci bir telefonu bağlarken kodu yeniden kurmayın: 1. adıma aynı PIN’i, aşağıya aynı adresi yazıp Bağlan’a basın.</p></section>';
+}
 const ss={get(k,d){try{const v=sessionStorage.getItem('aidat-'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{sessionStorage.setItem('aidat-'+k,JSON.stringify(v))}catch(e){}}};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const p2=n=>String(n).padStart(2,'0');
@@ -163,7 +321,7 @@ let view='ozet',ym=ss.get('ym',curYM()),exSel=ss.get('ex',null),stTxt='',U=[];
 function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('on'),2400)}
 function status(t){stTxt=t;const e=$('#st');if(e)e.textContent=t}
 let persisted=false;
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S));stTxt='Bu cihaza kaydedildi'}catch(e){stTxt='Kaydedilemedi: tarayıcı depolaması kapalı ya da dolu';toast('Kaydedilemedi! Yedeği indirin.')}
+function save(){if(cloudOn()&&!CL.hold){CL.dirty=true;CL.seq=(CL.seq||0)+1;saveCL();clearTimeout(pushT);pushT=setTimeout(push,1200)}try{localStorage.setItem(KEY,JSON.stringify(S));stTxt=cloudOn()?'Kaydedildi, tabloya gönderiliyor…':'Bu cihaza kaydedildi'}catch(e){stTxt='Kaydedilemedi: tarayıcı depolaması kapalı ya da dolu';toast('Kaydedilemedi! Yedeği indirin.')}
   if(!persisted&&navigator.storage&&navigator.storage.persist){persisted=true;navigator.storage.persist().catch(()=>{})}}
 function change(fn){U.push(JSON.stringify(S));U=U.slice(-30);fn();save();render()}
 function undo(){if(!U.length)return;S=JSON.parse(U.pop());save();render();toast('Son değişiklik geri alındı')}
@@ -248,7 +406,7 @@ const V={};
 V.ozet=()=>{const a=act(),c=curYM(),ds=a.map(f=>[f,debt(f)]).filter(x=>x[1].tot>0),ms=range(S.settings.start>addM(c,-5)?S.settings.start:addM(c,-5),c);
   if(!a.length)return noFlats;
   const lb=S.lastBackup,days=lb?Math.floor((Date.now()-new Date(lb+'T12:00'))/864e5):null;
-  return (days===null||days>30?'<div class="allok" style="background:var(--ctint);color:var(--coral);margin-bottom:24px;flex-wrap:wrap"><span>'+(days===null?'Henüz yedek almadınız.':'Son yedek '+days+' gün önce alındı.')+' Veriler yalnızca bu cihazda duruyor; telefon değişir ya da tarayıcı verileri silinirse kaybolur.</span><button class="btn" data-act="bakf">Yedeği indir</button></div>':'')+'<section class="cols"><div class="card"><h3>Aylık tahsilat</h3><p class="lead" style="margin:4px 0 18px;font-size:14px">Aidatını ödeyen dairelerin oranı</p><div class="bars">'+ms.map(m=>{const p=a.filter(f=>paidM(f,m)).length;return '<div class="br"><span>'+MON[+m.slice(5)-1].slice(0,3)+'</span><span class="t"><i style="width:'+p/a.length*100+'%"></i></span><span>'+p+'/'+a.length+' · '+esc(fmt(p*mAmt(m)))+'</span></div>'}).join('')+'</div></div>'+
+  return (!cloudOn()&&(days===null||days>30)?'<div class="allok" style="background:var(--ctint);color:var(--coral);margin-bottom:24px;flex-wrap:wrap"><span>'+(days===null?'Henüz yedek almadınız.':'Son yedek '+days+' gün önce alındı.')+' Veriler yalnızca bu cihazda duruyor; telefon değişir ya da tarayıcı verileri silinirse kaybolur.</span><button class="btn" data-act="bakf">Yedeği indir</button></div>':'')+'<section class="cols"><div class="card"><h3>Aylık tahsilat</h3><p class="lead" style="margin:4px 0 18px;font-size:14px">Aidatını ödeyen dairelerin oranı</p><div class="bars">'+ms.map(m=>{const p=a.filter(f=>paidM(f,m)).length;return '<div class="br"><span>'+MON[+m.slice(5)-1].slice(0,3)+'</span><span class="t"><i style="width:'+p/a.length*100+'%"></i></span><span>'+p+'/'+a.length+' · '+esc(fmt(p*mAmt(m)))+'</span></div>'}).join('')+'</div></div>'+
   '<div class="card"><h3>Ekstra ödemeler</h3>'+(S.extras.length?[...S.extras].sort((x,y)=>(y.date||'').localeCompare(x.date||'')).map(e=>{const p=a.filter(f=>e.paid[f.id]).length;return '<button class="ex" data-act="gox" data-id="'+e.id+'"><div><b>'+esc(e.title)+'</b><small>'+p+'/'+a.length+' ödedi</small></div><span class="t"><i style="width:'+p/a.length*100+'%"></i></span><div><small>Daire başı '+esc(fmt(e.amt))+'</small><small>'+esc(fmt((a.length-p)*e.amt))+' bekliyor</small></div></button>'}).join(''):'<p class="lead" style="margin-top:10px">Henüz yok. <a href="#ekstra">Ekstra ödeme ekleyin</a>.</p>')+'</div></section>'+
   '<section><div class="hd"><div><h2>'+(ds.length?ds.length+' dairenin borcu var':'Borçlu daire yok')+'</h2><p class="lead">'+esc(ymL(S.settings.start))+' ayından bu yana ödenmemiş aidatlar ve ekstra ödemeler</p></div></div>'+
   (ds.length?'<div class="grid">'+ds.map(([f,d])=>{const ph=phone(f.phone);return '<div class="dc"><span class="av">'+esc(f.no)+'</span><b>'+esc(f.name||'Daire '+f.no)+'</b><span class="tot">'+esc(fmt(d.tot))+'</span><div class="chips">'+d.ms.map(m=>'<span class="chip">'+esc(mShort(m))+'</span>').join('')+d.ex.map(e=>'<span class="chip">'+esc(e.title)+'</span>').join('')+'</div>'+(ph?'<a class="btn" href="https://wa.me/'+ph+'?text='+encodeURIComponent(msgRemind(f))+'" target="_blank" rel="noopener">'+I.bell+'Hatırlat</a>':'')+'</div>'}).join('')+'</div>':'<div class="allok">'+I.check+'Tüm daireler borçsuz.</div>')+
@@ -279,7 +437,7 @@ V.daireler=()=>'<section><div class="hd"><div><h2>Daireler</h2><p class="lead">T
 
 V.ayarlar=()=>'<section><h2>Ayarlar</h2><div class="card form" style="margin-top:14px"><label>Apartman / site adı<input id="s-name" value="'+esc(S.settings.name)+'"></label><label>Aylık aidat ('+esc(S.settings.cur)+', bu aydan itibaren)<input id="s-aidat" type="number" min="0" step="any" value="'+S.settings.aidat+'"></label><label>Para birimi<input id="s-cur" value="'+esc(S.settings.cur)+'"></label><label>Takip başlangıç ayı<input id="s-start" type="month" value="'+esc(S.settings.start)+'"></label></div>'+
   '<p class="lead" style="margin-top:14px">Aidatı değiştirdiğinizde geçmiş ayların tutarı korunur. Borçlar başlangıç ayından bu yana hesaplanır.</p></section>'+
-  '<section class="cols"><div class="card"><h3>Yedek</h3><p class="lead" style="margin-top:6px">Veriler yalnızca bu cihazda, bu tarayıcıda saklanır. Ayda bir yedek dosyası indirip WhatsApp’ta kendinize gönderin ya da Drive’a koyun. Yeni telefona geçince dosyayı buradan yükleyin.'+(S.lastBackup?' Son yedek: '+esc(dL(S.lastBackup))+'.':'')+'</p><div class="row"><button class="btn pri" data-act="bakf">Yedeği indir</button><label class="btn" style="color:var(--ink);font-size:15px">Yedek dosyası yükle<input type="file" id="restf" accept=".json,application/json" hidden></label></div><details style="margin-top:14px"><summary style="cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center">Metin olarak kopyala / yapıştır</summary><div class="row" style="margin-top:10px"><button class="btn" data-act="bak">Yedeği kopyala</button></div><label style="margin-top:14px">Yedekten geri yükle<textarea id="rest" rows="3" placeholder="Yedeği buraya yapıştırın"></textarea></label><div class="row" style="margin-top:10px"><button class="btn" data-act="rest">Geri yükle</button></div></details></div>'+
+  cloudCard()+'<section class="cols" style="margin-top:20px"><div class="card"><h3>Yedek</h3><p class="lead" style="margin-top:6px">'+(cloudOn()?'Veriler tablonuzda da duruyor; yine de ara sıra yedek dosyası almak iyi olur.':'Veriler yalnızca bu cihazda, bu tarayıcıda saklanır.')+' Ayda bir yedek dosyası indirip WhatsApp’ta kendinize gönderin ya da Drive’a koyun. Yeni telefona geçince dosyayı buradan yükleyin.'+(S.lastBackup?' Son yedek: '+esc(dL(S.lastBackup))+'.':'')+'</p><div class="row"><button class="btn pri" data-act="bakf">Yedeği indir</button><label class="btn" style="color:var(--ink);font-size:15px">Yedek dosyası yükle<input type="file" id="restf" accept=".json,application/json" hidden></label></div><details style="margin-top:14px"><summary style="cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center">Metin olarak kopyala / yapıştır</summary><div class="row" style="margin-top:10px"><button class="btn" data-act="bak">Yedeği kopyala</button></div><label style="margin-top:14px">Yedekten geri yükle<textarea id="rest" rows="3" placeholder="Yedeği buraya yapıştırın"></textarea></label><div class="row" style="margin-top:10px"><button class="btn" data-act="rest">Geri yükle</button></div></details></div>'+
   '<div class="card"><h3>Sıfırlama</h3><p class="lead" style="margin-top:6px">Daireleri, aidat ve ekstra kayıtlarını siler; apartman adı ve aidat tutarı kalır.</p><div class="row">'+(S.flats.length?'<button class="btn del" data-act="clr">Tüm kayıtları sil</button>':'<button class="btn" data-act="demo">Örnek verileri yükle</button>')+'</div></div></section>';
 
 function phone(p){let d=String(p||'').replace(/\D/g,'');if(!d)return'';if(d.startsWith('0'))d='90'+d.slice(1);else if(d.length===10&&d[0]==='5')d='90'+d;return d.length>=11?d:''}
@@ -309,6 +467,12 @@ app.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)re
   else if(A==='copy')copy(msgFor(b.dataset.k,b.dataset.key))
   else if(A==='print'||A==='csv')down(b.dataset.k,b.dataset.key,A)
   else if(A==='bak')copy(JSON.stringify(S))
+  else if(A==='cconn')connect()
+  else if(A==='csync')(CL.dirty?push():pull())
+  else if(A==='cdisc')arm(b,()=>{CL={};choice=null;saveCL();render();cst('Veriler bu cihazda saklanır');toast('Tablo bağlantısı kaldırıldı; veriler bu cihazda duruyor')})
+  else if(A==='ccopy'){const pin=(document.getElementById('c-pin').value||'').replace(/[^0-9A-Za-z]/g,'');if(pin.length<6){toast('En az 6 haneli bir PIN yazın');return}copy(document.getElementById('gas').textContent.replace('__PIN__',pin))}
+  else if(A==='cremote'&&choice){S=choice.data;keep();CL.hold=false;CL.rev=choice.rev;CL.last=choice.updated;choice=null;saveCL();render();cst('Tablodaki veriler yüklendi')}
+  else if(A==='clocal'&&choice){CL.hold=false;CL.rev=choice.rev;CL.dirty=true;CL.seq=(CL.seq||0)+1;choice=null;saveCL();render();push()}
   else if(A==='bakf'){S.lastBackup=today();save();dlFile('aidat-yedek-'+today()+'.json',JSON.stringify(S,null,1),'application/json');render();toast('Yedek dosyası indirildi')}
   else if(A==='rest'){try{const o=JSON.parse($('#rest').value);if(!o||!Array.isArray(o.flats)||!o.settings)throw 0;change(()=>{S=o});toast('Yedek geri yüklendi')}catch(x){toast('Bu metin geçerli bir yedek değil')}}
   else if(A==='demo'){ym=curYM();ss.set('ym',ym);change(()=>{S=JSON.parse(JSON.stringify(SAMPLE))});location.hash='ozet';toast('Örnek veriler yüklendi')}
@@ -329,8 +493,11 @@ app.addEventListener('submit',e=>{e.preventDefault();const f=new FormData(e.targ
   if(e.target.id==='bulk'){const n=parseInt(f.get('n'));if(!(n>0&&n<=500))return;change(()=>{const have=new Set(S.flats.map(x=>x.no));for(let i=1;i<=n;i++)if(!have.has(String(i)))S.flats.push({id:uid('f'),no:String(i),name:'',phone:''});S.flats.sort((a,b)=>(parseInt(a.no)||0)-(parseInt(b.no)||0))});toast(n+' daire hazır')}
 });
 
-addEventListener('storage',e=>{if(e.key===KEY){S=load();render()}});
-stTxt='Veriler bu cihazda saklanır';render();
+addEventListener('storage',e=>{if(e.key===KEY){S=load();render()}if(e.key===CK){try{CL=JSON.parse(e.newValue)||{}}catch(_){CL={}}}});
+app.addEventListener('input',e=>{if(e.target.id==='c-pin')draft.pin=e.target.value;if(e.target.id==='c-url')draft.url=e.target.value});
+addEventListener('online',()=>{if(cloudOn())CL.dirty?push():pull()});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&cloudOn())pull()});
+stTxt=cloudOn()?'Google E-Tablolar’a bağlı':'Veriler bu cihazda saklanır';render();if(cloudOn())pull();
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 }</script>
 </body>
