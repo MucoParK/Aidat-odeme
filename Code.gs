@@ -6,7 +6,26 @@ var PIN = '__PIN__';
 var VERI = 'Veri', TABLO = 'Aidat Tablosu', PARCA = 40000;
 
 function doGet() {
-  return out({ ok: true, mesaj: 'Aidat Takibi bağlantısı çalışıyor. Bu adresi uygulamaya yapıştırın.' });
+  var url = '';
+  try { url = kitap().getUrl(); } catch (err) {}
+  return out({ ok: true, mesaj: 'Aidat Takibi bağlantısı çalışıyor. Bu adresi uygulamaya yapıştırın.', tablo: url });
+}
+
+// E-tablonun içinden açıldıysa o tabloyu, script.google.com'dan açıldıysa
+// Drive'da "Aidat Verileri" adlı yeni bir tablo kullanır.
+function kitap() {
+  var a = SpreadsheetApp.getActive();
+  if (a) return a;
+  var p = PropertiesService.getScriptProperties(), id = p.getProperty('TABLO_ID');
+  if (id) { try { return SpreadsheetApp.openById(id); } catch (err) {} }
+  var ss = SpreadsheetApp.create('Aidat Verileri');
+  p.setProperty('TABLO_ID', ss.getId());
+  return ss;
+}
+
+// İsterseniz düzenleyicide bu işlevi bir kez "Çalıştır"arak izinleri önceden verebilirsiniz.
+function kurulum() {
+  Logger.log('Tablo: ' + kitap().getUrl());
 }
 
 function doPost(e) {
@@ -38,7 +57,7 @@ function out(o) {
 }
 
 function sayfa(ad) {
-  var ss = SpreadsheetApp.getActive();
+  var ss = kitap();
   return ss.getSheetByName(ad) || ss.insertSheet(ad);
 }
 
