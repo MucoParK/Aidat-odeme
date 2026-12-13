@@ -8,6 +8,7 @@ Apartman aidatlarını ve ekstra ödemeleri takip eden, telefonda ve tarayıcıd
 
 - Her dairenin aylık aidatını ödeyip ödemediğini işaretler. Apartman çiziminde ödeyen dairelerin ışığı yanar.
 - Asansör, boya gibi ekstra ödemeleri ayrı ayrı takip eder.
+- Apartman giderlerini (elektrik, temizlik, bakım…) kategoriyle kaydeder; aylık toplamı ve kasada kalan parayı gösterir, gider listesini paylaşır ve yazdırır.
 - Borç listesini gösterir; borcu olan daireye WhatsApp'tan hatırlatma gönderir.
 - Durumu tek dokunuşla WhatsApp grubunda paylaşır.
 - İmza satırlı liste yazdırır veya PDF olarak kaydeder, Excel dosyası çıkarır.

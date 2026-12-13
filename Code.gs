@@ -126,4 +126,17 @@ function tablo(d) {
   }
   sh.setFrozenRows(3);
   sh.setFrozenColumns(2);
+  giderler(d);
+}
+
+function giderler(d) {
+  var s = d.settings || {}, xs = (d.expenses || []).slice().sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
+  var sh = sayfa('Giderler');
+  sh.clear();
+  sh.getRange(1, 1, 1, 5).setValues([['Tarih', 'Açıklama', 'Kategori', 'Not', 'Tutar']]).setFontWeight('bold').setBackground('#e8edff');
+  if (xs.length) {
+    sh.getRange(2, 1, xs.length, 5).setValues(xs.map(function (x) { return [x.date || '', x.title || '', x.cat || '', x.note || '', Number(x.amt) || 0]; }));
+    sh.getRange(2, 5, xs.length, 1).setNumberFormat('#,##0 "' + (s.cur || '₺') + '"');
+  }
+  sh.setFrozenRows(1);
 }
